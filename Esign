@@ -1,0 +1,113 @@
+/*
+MINIMAL E‑SIGNATURE PLATFORM – END‑TO‑END
+Tech stack:
+- Node.js + Express (backend)
+- SQLite (database)
+- HTML/CSS/JS (frontend, served by Express)
+
+FEATURES
+- User creates a document
+- Signer opens a unique link
+- Draws signature on canvas
+- Signature + metadata saved
+- Signed PDF-like record (HTML snapshot)
+
+HOW TO RUN
+1) Install Node.js (v18+)
+2) Create a new folder and save this file as server.js
+3) Run:
+   npm init -y
+   npm install express sqlite3 body-parser uuid
+4) Start server:
+   node server.js
+5) Open browser: http://localhost:3000
+*/
+
+const express = require('express');
+const bodyParser = require('body-parser');
+const sqlite3 = require('sqlite3').verbose();
+const { v4: uuidv4 } = require('uuid');
+const path = require('path');
+
+const app = express();
+const PORT = 3000;
+
+app.use(bodyParser.json({ limit: '5mb' }));
+app.use(bodyParser.urlencoded({ extended: true }));
+
+/* ================= DATABASE ================= */
+const db = new sqlite3.Database('./esign.db');
+
+db.serialize(() => {
+  db.run(`CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    title TEXT,
+    content TEXT,
+    created_at TEXT
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS signatures (
+    id TEXT PRIMARY KEY,
+    document_id TEXT,
+    signer_name TEXT,
+    signature_data TEXT,
+    signed_at TEXT
+  )`);
+});
+
+/* ================= FRONTEND ================= */
+app.get('/', (req, res) => {
+  res.send(`
+<!DOCTYPE html>
+<html>
+<head>
+  <title>E‑Signature Platform</title>
+  <style>
+    body { font-family: Arial; margin: 40px; }
+    textarea { width: 100%; height: 120px; }
+    canvas { border: 1px solid #000; }
+    button { padding: 10px 20px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>Create Document</h1>
+  <input id="title" placeholder="Document Title" /><br><br>
+  <textarea id="content" placeholder="Document text"></textarea><br>
+  <button onclick="createDoc()">Create & Get Sign Link</button>
+
+  <p id="link"></p>
+
+<script>
+function createDoc() {
+  fetch('/api/document', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: title.value,
+      content: content.value
+    })
+  })
+  .then(res => res.json())
+  .then(data => {
+    link.innerHTML = `Signer link: <a href="/sign/${data.id}" target="_blank">Open</a>`;
+  });
+}
+</script>
+</body>
+</html>
+  `);
+});
+
+/* ================= SIGN PAGE ================= */
+app.get('/sign/:id', (req, res) => {
+  const id = req.params.id;
+
+  db.get('SELECT * FROM documents WHERE id = ?', [id], (err, doc) => {
+    if (!doc) return res.send('Document not found');
+
+    res.send(`
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Sign Document</title>
+  <style>
